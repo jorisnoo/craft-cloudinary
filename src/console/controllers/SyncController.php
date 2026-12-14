@@ -41,6 +41,7 @@ class SyncController extends Controller
         }
 
         $aborts = 0;
+        $failed = 0;
 
         foreach ($volumes as $volume) {
             $this->stdout("Syncing volume \"{$volume->name}\"...\n");
@@ -56,14 +57,16 @@ class SyncController extends Controller
                 continue;
             }
 
+            $failed += $stats['failed'];
+            $this->stdout("  Failed: {$stats['failed']}\n");
             $this->stdout("  Created: {$stats['created']}\n");
             $this->stdout("  Deleted: {$stats['deleted']}\n");
             $this->stdout("  Updated: {$stats['updated']}\n");
             $this->stdout("  Unchanged: {$stats['unchanged']}\n");
         }
 
-        if ($aborts > 0) {
-            $this->stderr("Sync finished with {$aborts} aborted volume(s).\n");
+        if ($aborts > 0 || $failed > 0) {
+            $this->stderr("Sync finished with {$aborts} aborted volume(s) and {$failed} failed operation(s).\n");
             return ExitCode::SOFTWARE;
         }
 

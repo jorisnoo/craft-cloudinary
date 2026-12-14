@@ -2,6 +2,12 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.3.1] - 2026-12-14
+
+### Fixed
+
+- Report rejected asset creations, updates and deletions separately from successful changes. Partial syncs now return a nonzero exit code and fail the queue job so operators can investigate.
+
 ## [2.3.0] - 2026-11-20
 
 ### Changed

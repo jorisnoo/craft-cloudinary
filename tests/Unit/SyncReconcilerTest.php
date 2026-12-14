@@ -315,3 +315,43 @@ describe('SyncReconciler metadata change detection', function() {
         expect($this->method->invoke($this->reconciler, $craft, $cloudinary))->toBeFalse();
     });
 });
+
+it('counts only persisted changes and previews without writing', function() {
+    $reconciler = new class() extends SyncReconciler {
+        public int $writes = 0;
+
+        protected function createCraftAsset($client, int $volumeId, array $resource): bool
+        {
+            $this->writes++;
+            return $resource['public_id'] === 'ok';
+        }
+
+        protected function updateCraftAsset($client, array $craftAsset, array $cloudinaryResource): bool
+        {
+            $this->writes++;
+            return false;
+        }
+
+        protected function deleteCraftAsset(int $id): bool
+        {
+            $this->writes++;
+            return false;
+        }
+    };
+    $remote = array_map(fn($id) => [
+        'resource_type' => 'image', 'public_id' => $id, 'format' => 'jpg', 'bytes' => 2,
+    ], ['ok', 'rejected', 'changed']);
+    $local = [
+        ['id' => 1, 'filename' => 'changed.jpg', 'size' => 1],
+        ['id' => 2, 'filename' => 'missing.jpg', 'size' => 1],
+    ];
+    $method = new ReflectionMethod(SyncReconciler::class, 'reconcileAssets');
+
+    expect($method->invoke($reconciler, 1, null, $remote, $local, true, true))
+        ->toMatchArray(['created' => 2, 'updated' => 1, 'deleted' => 1, 'failed' => 0])
+        ->and($reconciler->writes)->toBe(0);
+
+    expect($method->invoke($reconciler, 1, null, $remote, $local, false, true))
+        ->toMatchArray(['created' => 1, 'updated' => 0, 'deleted' => 0, 'failed' => 3])
+        ->and($reconciler->writes)->toBe(4);
+});

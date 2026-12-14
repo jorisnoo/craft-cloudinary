@@ -45,7 +45,13 @@ class SyncReconciler extends Component
         $cloudinaryAssets = $this->fetchAllCloudinaryAssets($client, $volume->getSubpath(false));
         $craftAssets = $this->fetchAllCraftAssets($volumeId);
 
+        return $this->reconcileAssets($volumeId, $client, $cloudinaryAssets, $craftAssets, $dryRun, $force);
+    }
+
+    private function reconcileAssets(int $volumeId, $client, array $cloudinaryAssets, array $craftAssets, bool $dryRun, bool $force): array
+    {
         $stats = [
+            'failed' => 0,
             'created' => 0,
             'deleted' => 0,
             'updated' => 0,
@@ -143,10 +149,12 @@ class SyncReconciler extends Component
 
                 foreach ($craftIndex[$key] as $craftAsset) {
                     if ($this->hasMetadataChanged($craftAsset, $resource)) {
-                        if (!$dryRun) {
-                            $this->updateCraftAsset($client, $craftAsset, $resource);
+                        if ($dryRun || $this->updateCraftAsset($client, $craftAsset, $resource)) {
+                            $stats['updated']++;
+                        } else {
+                            $stats['failed']++;
+                            Cloudinary::log("Reconciler: failed to update asset #{$craftAsset['id']}", 'error');
                         }
-                        $stats['updated']++;
                     } else {
                         $stats['unchanged']++;
                     }
@@ -166,22 +174,21 @@ class SyncReconciler extends Component
                 continue;
             }
 
-            if (!$dryRun) {
-                $this->createCraftAsset($client, $volumeId, $resource);
+            if ($dryRun || $this->createCraftAsset($client, $volumeId, $resource)) {
+                $stats['created']++;
+            } else {
+                $stats['failed']++;
             }
-            $stats['created']++;
         }
 
         // Assets in Craft but not in Cloudinary -> delete
         foreach ($toDelete as $craftAsset) {
-            if (!$dryRun) {
-                $asset = Asset::find()->id($craftAsset['id'])->one();
-                if ($asset) {
-                    $asset->keepFileOnDelete = true;
-                    Craft::$app->getElements()->deleteElement($asset);
-                }
+            if ($dryRun || $this->deleteCraftAsset($craftAsset['id'])) {
+                $stats['deleted']++;
+            } else {
+                $stats['failed']++;
+                Cloudinary::log("Reconciler: failed to delete asset #{$craftAsset['id']}", 'error');
             }
-            $stats['deleted']++;
         }
 
         return $stats;
@@ -335,12 +342,24 @@ class SyncReconciler extends Component
         return RawImageDimensions::fetch((string) $client->raw($resource['public_id'])->toUrl());
     }
 
-    private function updateCraftAsset($client, array $craftAsset, array $cloudinaryResource): void
+    protected function deleteCraftAsset(int $id): bool
+    {
+        $asset = Asset::find()->id($id)->one();
+        if ($asset === null) {
+            return false;
+        }
+
+        $asset->keepFileOnDelete = true;
+
+        return Craft::$app->getElements()->deleteElement($asset);
+    }
+
+    protected function updateCraftAsset($client, array $craftAsset, array $cloudinaryResource): bool
     {
         $asset = Asset::find()->id($craftAsset['id'])->one();
 
         if ($asset === null) {
-            return;
+            return false;
         }
 
         if (isset($cloudinaryResource['bytes'])) {
@@ -362,10 +381,10 @@ class SyncReconciler extends Component
         }
 
         $asset->setScenario(Asset::SCENARIO_INDEX);
-        Craft::$app->getElements()->saveElement($asset);
+        return Craft::$app->getElements()->saveElement($asset);
     }
 
-    private function createCraftAsset($client, int $volumeId, array $resource): void
+    protected function createCraftAsset($client, int $volumeId, array $resource): bool
     {
         $publicId = $resource['public_id'];
         $resourceType = $resource['resource_type'];
@@ -409,5 +428,7 @@ class SyncReconciler extends Component
         if (!$saved) {
             Cloudinary::log("Reconciler: failed to create asset '{$publicId}': " . json_encode($asset->getErrors()), 'error');
         }
+
+        return $saved;
     }
 }

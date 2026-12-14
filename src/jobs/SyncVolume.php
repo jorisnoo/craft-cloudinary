@@ -17,7 +17,10 @@ class SyncVolume extends BaseJob
 
     public function execute($queue): void
     {
-        Cloudinary::getInstance()->syncReconciler->reconcile($this->volumeId, false, $this->force);
+        $stats = Cloudinary::getInstance()->syncReconciler->reconcile($this->volumeId, false, $this->force);
+        if ($stats['failed'] > 0) {
+            throw new \RuntimeException("Cloudinary volume #{$this->volumeId} had {$stats['failed']} failed operation(s). Check the logs for details.");
+        }
     }
 
     public function getDescription(): string
