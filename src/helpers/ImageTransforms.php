@@ -3,6 +3,8 @@
 namespace Noo\CraftCloudinary\helpers;
 
 use craft\models\ImageTransform;
+use craft\validators\ColorValidator;
+use Noo\CraftCloudinary\Cloudinary;
 use ReflectionClass;
 
 class ImageTransforms
@@ -71,11 +73,36 @@ class ImageTransforms
             $options['flags'] ??= 'progressive';
         }
 
-        if ($fill !== null) {
-            $options['background'] ??= $fill;
+        $background = self::normalizeFill($fill);
+
+        if ($background !== null) {
+            $options['background'] ??= $background;
         }
 
         return $options;
+    }
+
+    /**
+     * Applies Craft's own rules for a fill color, as it does for transforms
+     * with only Craft options: the `#` is optional, and a value that isn't a
+     * hex color or `transparent` is ignored. Cloudinary would read a color
+     * without `#` as a color name and refuse the whole image.
+     */
+    private static function normalizeFill(mixed $fill): ?string
+    {
+        if (empty($fill)) {
+            return null;
+        }
+
+        $color = ColorValidator::normalizeColor($fill);
+
+        if (!(new ColorValidator())->validate($color)) {
+            Cloudinary::log("Ignored invalid transform fill: {$fill}", 'warning');
+
+            return null;
+        }
+
+        return $color;
     }
 
     /**

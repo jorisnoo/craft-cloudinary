@@ -184,6 +184,10 @@ it('keeps Craft options and camelCase names in transforms that set a format or C
         ['width' => 300, 'height' => 200, 'mode' => 'crop', 'position' => 'top-center', 'format' => 'webp', 'fill' => '#ff0000', 'interlace' => 'line'],
         'b_rgb:ff0000,c_fill,fl_progressive,g_north,h_200,w_300/foo.webp',
     ],
+    'fill without # and a format' => [
+        ['width' => 300, 'height' => 200, 'mode' => 'letterbox', 'fill' => 'ff0000', 'format' => 'webp'],
+        'b_rgb:ff0000,c_pad,h_200,w_300/foo.webp',
+    ],
     'camelCase Cloudinary options with an explicit crop' => [
         ['width' => 100, 'crop' => 'fill', 'aspectRatio' => '16:9', 'fetchFormat' => 'auto'],
         'ar_16:9,c_fill,f_auto,w_100/foo.jpg',

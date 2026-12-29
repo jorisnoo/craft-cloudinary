@@ -129,6 +129,23 @@ describe('toCloudinaryOptions', function() {
         ]))->toBe(['width' => 100, 'crop' => 'thumb', 'gravity' => 'face', 'background' => 'auto', 'flags' => 'lossy']);
     });
 
+    it('reads a fill color the way Craft does', function(string $fill, array $expected) {
+        expect(ImageTransforms::toCloudinaryOptions(['fill' => $fill, 'format' => 'webp']))
+            ->toBe(['format' => 'webp'] + $expected);
+    })->with([
+        'with #' => ['#ff0000', ['background' => '#ff0000']],
+        'without #' => ['ff0000', ['background' => '#ff0000']],
+        'short, without #' => ['F00', ['background' => '#ff0000']],
+        'transparent' => ['transparent', ['background' => 'transparent']],
+        'not a color' => ['nonsense', []],
+        'empty' => ['', []],
+    ]);
+
+    it('leaves an explicit Cloudinary background as it is', function() {
+        expect(ImageTransforms::toCloudinaryOptions(['fill' => 'ff0000', 'background' => 'blurred:400:15']))
+            ->toBe(['background' => 'blurred:400:15']);
+    });
+
     it('does not interlace when Craft is told not to', function() {
         expect(ImageTransforms::toCloudinaryOptions(['interlace' => 'none']))->toBe([]);
     });
