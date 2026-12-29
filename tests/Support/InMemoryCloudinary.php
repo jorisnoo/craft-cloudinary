@@ -6,6 +6,7 @@ use Cloudinary\Api\Admin\AdminApi;
 use Cloudinary\Api\ApiResponse;
 use Cloudinary\Api\Exception\BadRequest;
 use Cloudinary\Api\Exception\NotFound;
+use Cloudinary\Api\Search\SearchApi;
 use Cloudinary\Api\Upload\UploadApi;
 use Cloudinary\Cloudinary;
 
@@ -68,6 +69,11 @@ class InMemoryCloudinary extends Cloudinary
         return $this->admin;
     }
 
+    public function searchApi(): SearchApi
+    {
+        return new InMemorySearchApi($this);
+    }
+
     public function put(string $resourceType, string $publicId, string $assetFolder = '', string $content = 'original', string $format = 'jpg'): void
     {
         $this->files["{$resourceType}:{$publicId}"] = [
@@ -78,6 +84,8 @@ class InMemoryCloudinary extends Cloudinary
             'asset_folder' => $assetFolder,
             'display_name' => basename($publicId),
             'bytes' => strlen($content),
+            'width' => 800,
+            'height' => 600,
             'created_at' => '2026-01-01T00:00:00Z',
             'content' => $content,
         ];
@@ -187,6 +195,37 @@ class InMemoryUploadApi extends UploadApi
         $this->cloud->files["{$resourceType}:{$toPublicId}"] = $file;
 
         return new ApiResponse($file, []);
+    }
+}
+
+/**
+ * Finds every file, whatever the expression, with only the requested fields.
+ */
+class InMemorySearchApi extends SearchApi
+{
+    private array $requestedFields = [];
+
+    public function __construct(private readonly InMemoryCloudinary $cloud)
+    {
+    }
+
+    public function fields(array|string $fields): static
+    {
+        $this->requestedFields = (array) $fields;
+
+        return $this;
+    }
+
+    public function execute(): ApiResponse
+    {
+        $this->cloud->record('search', $this->requestedFields);
+
+        return new ApiResponse([
+            'resources' => array_map(
+                fn(array $file) => array_intersect_key($file, array_flip($this->requestedFields)),
+                array_values($this->cloud->files),
+            ),
+        ], []);
     }
 }
 

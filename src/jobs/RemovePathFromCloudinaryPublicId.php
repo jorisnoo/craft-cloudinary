@@ -12,9 +12,9 @@ use Noo\CraftCloudinary\fs\CloudinaryFs;
 class RemovePathFromCloudinaryPublicId extends BaseJob
 {
     /**
-     * The upload webhook's details of the file, when its Craft asset is to
-     * be created once the path is removed. The keys are the parameters of
-     * AssetUploadAction::upload().
+     * The details of the file from the upload webhook or the scan, when its
+     * Craft asset is to be created once the path is removed. The keys are
+     * the parameters of AssetUploadAction::upload().
      *
      * Declared with a default, unlike the promoted properties: a job that
      * was queued by an earlier version is restored without it.
@@ -72,11 +72,11 @@ class RemovePathFromCloudinaryPublicId extends BaseJob
                 'overwrite' => false,
             ]);
         } catch (NotFound $e) {
-            CloudinaryPlugin::log("Renaming failed. Asset with public_id '{$this->publicId}' not found.");
+            CloudinaryPlugin::log("Renaming failed. Asset with public_id '{$this->publicId}' not found. If it was renamed in Cloudinary, run cloudinary/sync to make it available in Craft.");
             return;
         } catch (\Throwable $e) {
             CloudinaryPlugin::log(
-                "Renaming public_id '{$this->publicId}' to '{$newPublicId}' failed: {$e->getMessage()}. Craft can't use the file until its public ID has no path - rename it in Cloudinary if another file uses '{$newPublicId}'.",
+                "Renaming public_id '{$this->publicId}' to '{$newPublicId}' failed: {$e->getMessage()}. Craft can't use the file until its public ID has no path - if another file uses '{$newPublicId}', rename one of the two in Cloudinary and run cloudinary/remove-paths-from-public-ids/scan, then cloudinary/sync.",
                 'error',
             );
             throw $e;

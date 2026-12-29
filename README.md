@@ -88,7 +88,12 @@ When a move or folder rename made from Craft fails partway, for example at Cloud
 - `resource_display_name_changed` — updates asset titles
 - `create_folder` / `delete_folder` — manages folder structure
 
-Craft can only use files whose public ID has no folder path in it. When a file is uploaded to Cloudinary with such a public ID, for example `blog/photo` from an upload preset that adds the folder, a queue job renames it to `photo` first and the Craft asset is created after that. If another file already has the public ID `photo`, the job fails and no Craft asset is created. Rename one of the two files in Cloudinary, then retry the job or run `cloudinary/remove-paths-from-public-ids/scan`.
+Craft can only use files whose public ID has no folder path in it. When a file is uploaded to Cloudinary with such a public ID, for example `blog/photo` from an upload preset that adds the folder, a queue job renames it to `photo` first and the Craft asset is created after that. If another file already has the public ID `photo`, the job fails and no Craft asset is created. To resolve this, rename one of the two files in Cloudinary:
+
+- If you rename the file that has the public ID `photo`, retry the job or run `cloudinary/remove-paths-from-public-ids/scan`. Either one removes the path from `blog/photo` and creates its Craft asset.
+- If you rename `blog/photo` itself, retrying the job does nothing, because the file no longer has that public ID. Run `cloudinary/sync` to create its Craft asset. If the new public ID still has a path, such as `blog/photo2`, a queue job removes it first, so run the sync after that job.
+
+If the file is still missing from Craft after either, run `cloudinary/sync`.
 
 ### Security
 
