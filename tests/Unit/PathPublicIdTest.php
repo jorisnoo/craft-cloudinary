@@ -1,6 +1,7 @@
 <?php
 
 use Cloudinary\Api\Exception\BadRequest;
+use Cloudinary\Api\Exception\RateLimited;
 use craft\services\Elements;
 use craft\services\Volumes;
 use Noo\CraftCloudinary\actions\AssetUploadAction;
@@ -155,5 +156,43 @@ describe('upload webhooks for public IDs that contain a path', function() {
 
         expect($this->cloud->file('image', 'logo'))->not->toBeNull()
             ->and($job->createdAssets)->toBe([]);
+    });
+
+    it('creates the Craft asset in the folder the file was moved to while the job waited', function(bool $reported) {
+        $job = ($this->receiveUpload)('blog/photo', 'blog');
+        $this->cloud->renameReportsAssetFolder = $reported;
+        $this->cloud->adminApi()->update('blog/photo', ['resource_type' => 'image', 'asset_folder' => 'news']);
+
+        $job->execute(null);
+
+        expect($job->createdAssets)->toHaveCount(1)
+            ->and($job->createdAssets[0][1])->toMatchArray(['assetFolder' => 'news', 'displayName' => 'photo', 'size' => 2048]);
+    })->with([
+        'folder in the rename response' => [true],
+        'folder fetched afterwards' => [false],
+    ]);
+
+    it('creates the Craft asset of a file moved to the root folder there', function() {
+        $job = ($this->receiveUpload)('blog/photo', 'blog');
+        $this->cloud->adminApi()->update('blog/photo', ['resource_type' => 'image', 'asset_folder' => '']);
+
+        $job->execute(null);
+
+        expect($job->createdAssets[0][1]['assetFolder'])->toBe('');
+    });
+
+    it('creates no Craft asset when the folder of the file cannot be verified', function() {
+        $job = ($this->receiveUpload)('blog/photo', 'blog');
+        $this->cloud->renameReportsAssetFolder = false;
+        $this->cloud->beforeCall = function(string $method): void {
+            if ($method === 'asset') {
+                throw new RateLimited('Rate Limit Exceeded');
+            }
+        };
+
+        $job->execute(null);
+
+        expect($job->createdAssets)->toBe([])
+            ->and($this->cloud->file('image', 'photo'))->not->toBeNull();
     });
 });

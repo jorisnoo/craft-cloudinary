@@ -1,6 +1,8 @@
 <?php
 
 use Cloudinary\Api\Exception\BadRequest;
+use craft\services\Assets;
+use craft\services\Elements;
 use craft\services\Volumes;
 use Noo\CraftCloudinary\Cloudinary as CloudinaryPlugin;
 use Noo\CraftCloudinary\console\controllers\RemovePathsFromPublicIdsController;
@@ -46,7 +48,10 @@ describe('cloudinary/remove-paths-from-public-ids/scan', function() {
         $guard = new SyncGuard();
 
         $volumes = $this->createMock(Volumes::class);
-        $volumes->method('getVolumeById')->willReturn(new StubVolume(new InMemoryCloudinaryFs($this->cloud, $guard)));
+        $volumes->method('getVolumeById')->willReturnCallback(
+            fn() => new StubVolume(new InMemoryCloudinaryFs($this->cloud, $guard), $this->subpath),
+        );
+        $this->subpath = '';
 
         $db = new \craft\db\Connection(['dsn' => 'sqlite::memory:']);
         $db->pdo = new PDO('sqlite::memory:');
@@ -55,6 +60,9 @@ describe('cloudinary/remove-paths-from-public-ids/scan', function() {
 
         $app = $this->createMock(\craft\web\Application::class);
         $app->method('getVolumes')->willReturn($volumes);
+        $app->method('getCache')->willReturn(new \yii\caching\ArrayCache());
+        $app->method('getAssets')->willReturnCallback(fn() => $this->assets);
+        $app->method('getElements')->willReturnCallback(fn() => $this->elements);
         $app->method('getQueue')->willReturn($this->queue);
         $app->method('getDb')->willReturn($db);
         $app->loadedModules = [CloudinaryPlugin::class => (object) ['syncGuard' => $guard]];
@@ -137,6 +145,28 @@ describe('cloudinary/remove-paths-from-public-ids/scan', function() {
 
         expect($jobs[0]->createdAssets)->toBe([])
             ->and($this->cloud->file('image', 'photo'))->not->toBeNull();
+    });
+
+    it('creates no Craft asset for a file moved out of the volume while its job waits', function() {
+        $this->subpath = 'site';
+        $this->cloud->put('image', 'blog/photo', 'site/blog');
+
+        // Neither a folder nor an asset may be created.
+        $this->assets = $this->createMock(Assets::class);
+        $this->assets->expects($this->never())->method('ensureFolderByFullPathAndVolume');
+        $this->elements = $this->createMock(Elements::class);
+        $this->elements->expects($this->never())->method('saveElement');
+
+        ($this->scan)();
+        expect($this->queue->jobs)->toHaveCount(1)
+            ->and($this->queue->jobs[0]->upload)->not->toBeNull();
+
+        $this->cloud->adminApi()->update('blog/photo', ['resource_type' => 'image', 'asset_folder' => 'archive']);
+
+        // The job as queued, with the real upload action.
+        $this->queue->jobs[0]->execute(null);
+
+        expect($this->cloud->file('image', 'photo'))->toMatchArray(['asset_folder' => 'archive']);
     });
 
     it('leaves files without a path in their public ID alone', function() {

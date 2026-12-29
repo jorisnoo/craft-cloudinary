@@ -45,6 +45,11 @@ class InMemoryCloudinary extends Cloudinary
      */
     public bool $explicitReportsAssetFolder = true;
 
+    /**
+     * Whether rename() responses carry the asset folder.
+     */
+    public bool $renameReportsAssetFolder = true;
+
     private InMemoryUploadApi $upload;
     private InMemoryAdminApi $admin;
 
@@ -193,6 +198,10 @@ class InMemoryUploadApi extends UploadApi
         unset($this->cloud->files["{$resourceType}:{$fromPublicId}"]);
         $file['public_id'] = $toPublicId;
         $this->cloud->files["{$resourceType}:{$toPublicId}"] = $file;
+
+        if (!$this->cloud->renameReportsAssetFolder) {
+            unset($file['asset_folder']);
+        }
 
         return new ApiResponse($file, []);
     }
