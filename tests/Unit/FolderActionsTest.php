@@ -269,6 +269,7 @@ it('keeps source assets and rolls back earlier moves when a merge save fails', f
 });
 
 it('moves the folder record and rewrites descendant paths', function() {
+    folderMergeDatabase();
     $source = folderActionFolder(10, 'source/', 1);
     $descendant = folderActionFolder(11, 'source/child/', 10);
     $parent = folderActionFolder(30, 'archive/', 1);
@@ -299,6 +300,47 @@ it('moves the folder record and rewrites descendant paths', function() {
         ->and($descendant->path)->toBe('archive/source/child/')
         ->and($action->createdFolderPath)->toBe('archive')
         ->and($storedPaths)->toBe(['archive/source/', 'archive/source/child/']);
+});
+
+it('saves a folder rename with subfolders completely or not at all, so a retry finishes it', function() {
+    $db = folderMergeDatabase();
+    $db->pdo->exec('CREATE TABLE rename_folders (id INTEGER PRIMARY KEY, path TEXT)');
+    $db->pdo->exec("INSERT INTO rename_folders VALUES (10, 'old/'), (11, 'old/a/'), (12, 'old/b/')");
+    $paths = fn() => $db->pdo->query('SELECT path FROM rename_folders ORDER BY id')->fetchAll(PDO::FETCH_COLUMN);
+    $failOnSave = 3;
+
+    $rename = function() use ($db, &$failOnSave) {
+        $saves = 0;
+        $rows = $db->pdo->query('SELECT id, path FROM rename_folders ORDER BY id')->fetchAll(PDO::FETCH_KEY_PAIR);
+        $folders = array_map(fn(int $id) => folderActionFolder($id, $rows[$id], $id === 10 ? 1 : 10), array_keys($rows));
+        $byPath = array_column($folders, null, 'path');
+
+        $assets = test()->createMock(Assets::class);
+        $assets->method('findFolder')->willReturnCallback(fn(array $criteria) => $byPath[$criteria['path']] ?? null);
+        $assets->method('getAllDescendantFolders')->willReturnCallback(
+            fn(VolumeFolder $parent) => array_values(array_filter(
+                $folders,
+                fn(VolumeFolder $folder) => $folder !== $parent && str_starts_with($folder->path, $parent->path),
+            )),
+        );
+        $assets->method('storeFolderRecord')->willReturnCallback(function(VolumeFolder $folder) use ($db, &$saves, &$failOnSave): void {
+            if (++$saves === $failOnSave) {
+                throw new \yii\db\Exception('MySQL server has gone away');
+            }
+            $db->pdo->exec("UPDATE rename_folders SET path = '{$folder->path}' WHERE id = {$folder->id}");
+        });
+
+        return (new FolderRenameTestAction(7, $assets, folderActionFolder(1, '')))->rename('old', 'new');
+    };
+
+    // The connection drops after the folder and its first subfolder are saved.
+    expect($rename)->toThrow(\yii\db\Exception::class, 'gone away');
+    expect($paths())->toBe(['old/', 'old/a/', 'old/b/']);
+
+    // Cloudinary sends the notification again.
+    $failOnSave = null;
+    $rename();
+    expect($paths())->toBe(['new/', 'new/a/', 'new/b/']);
 });
 
 it('refuses to move or rename the volume root folder', function() {
@@ -364,6 +406,7 @@ it('never deletes the subpath folder acting as the volume root', function() {
 });
 
 it('renames folders relative to the volume subpath', function() {
+    folderMergeDatabase();
     $source = folderActionFolder(10, 'source/', 1);
     $parent = folderActionFolder(1, '');
 
