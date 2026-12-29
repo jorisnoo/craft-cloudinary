@@ -87,7 +87,7 @@ class CloudinaryUrlBehavior extends Behavior
             // Public IDs should never contain the path in dynamic folder mode.
             $publicId = basename($asset->getPath());
         } else {
-            $publicId = $asset->getUrl();
+            $publicId = $this->sourceUrl();
 
             if ($publicId === null || $publicId === '') {
                 throw new InvalidConfigException('Cloudinary fetch transforms require the source filesystem to provide a public asset URL.');
@@ -121,6 +121,20 @@ class CloudinaryUrlBehavior extends Behavior
         }
 
         return $resource->toUrl();
+    }
+
+    /**
+     * The address of the original file, for Cloudinary to fetch.
+     *
+     * Craft's getUrl() falls back to the transform stored on the asset by
+     * setTransform() or getImg() when it gets none. That transform is the
+     * one being generated here, so the call would come back to this method
+     * without end. An empty transform is not replaced by the stored one and
+     * transforms nothing, which leaves the file's own URL.
+     */
+    private function sourceUrl(): ?string
+    {
+        return $this->owner->getUrl([]);
     }
 
     /**
