@@ -15,6 +15,8 @@ class SyncGuard extends Component
 
     private bool $processingWebhook = false;
 
+    private ?string $relocating = null;
+
     public function whileProcessingWebhook(callable $fn): mixed
     {
         $this->processingWebhook = true;
@@ -81,12 +83,50 @@ class SyncGuard extends Component
     }
 
     /**
+     * Forgets a change that failed. Craft keeps its old records then, so
+     * webhooks for what did change in Cloudinary must be applied again.
+     */
+    public function clearChangedFromCraft(string $cloudName, string $subject): void
+    {
+        Craft::$app->getCache()->delete($this->cacheKey('changed', $cloudName, $subject));
+    }
+
+    /**
      * Unlike wasUploadedFromCraft(), this doesn't consume the mark: one
      * change from Craft can echo as several webhooks.
      */
     public function wasChangedFromCraft(string $cloudName, string $subject): bool
     {
         return (bool) Craft::$app->getCache()->get($this->cacheKey('changed', $cloudName, $subject));
+    }
+
+    /**
+     * Remembers the file Craft is moving or renaming in place while Craft
+     * checks whether the new name is free. The file keeps its public ID
+     * when only its folder changes, so the check would otherwise find the
+     * file itself and report a name clash.
+     *
+     * @param string $folder absolute Cloudinary folder the file is in now
+     * @param string $assetKey see PublicIds::key()
+     */
+    public function startRelocating(string $cloudName, string $folder, string $assetKey): void
+    {
+        $this->relocating = $this->relocationKey($cloudName, $folder, $assetKey);
+    }
+
+    public function stopRelocating(): void
+    {
+        $this->relocating = null;
+    }
+
+    public function isRelocating(string $cloudName, string $folder, string $assetKey): bool
+    {
+        return $this->relocating === $this->relocationKey($cloudName, $folder, $assetKey);
+    }
+
+    private function relocationKey(string $cloudName, string $folder, string $assetKey): string
+    {
+        return $cloudName . ':' . trim($folder, '/') . '|' . $assetKey;
     }
 
     public static function folderKey(?string $path): string

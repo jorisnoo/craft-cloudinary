@@ -28,6 +28,7 @@ use League\Flysystem\UrlGeneration\PublicUrlGenerator;
 use League\Flysystem\Visibility;
 use League\MimeTypeDetection\FinfoMimeTypeDetector;
 use League\MimeTypeDetection\MimeTypeDetector;
+use Noo\CraftCloudinary\Cloudinary as CloudinaryPlugin;
 use Noo\CraftCloudinary\helpers\PublicIds;
 use Noo\CraftCloudinary\helpers\ResourceTypes;
 use Throwable;
@@ -47,6 +48,9 @@ use Throwable;
  * - Moves and copies never overwrite an existing asset. Public IDs are
  *   unique across the whole account, so an overwrite could replace an
  *   unrelated asset in another folder.
+ * - Existence checks, deletes and writes only act on the file stored in the
+ *   path's folder, for the same reason: a path names a folder, but the
+ *   public ID derived from it could belong to a file in another one.
  */
 class CloudinaryAdapter implements FilesystemAdapter, PublicUrlGenerator
 {
@@ -61,12 +65,41 @@ class CloudinaryAdapter implements FilesystemAdapter, PublicUrlGenerator
 
     public function fileExists(string $path): bool
     {
-        try {
-            $this->resource($path);
+        return $this->assetFolder($path) === $this->folder($path);
+    }
 
-            return true;
+    /**
+     * The asset folder of the file stored under the path's public ID, or
+     * null when there is no such file.
+     *
+     * The folder can differ from the one in the path: Cloudinary keeps one
+     * file per public ID in the whole account, whichever folder it is in.
+     *
+     * @throws UnableToCheckFileExistence
+     */
+    public function assetFolder(string $path): ?string
+    {
+        try {
+            $resource = $this->resource($path);
         } catch (NotFound) {
-            return false;
+            return null;
+        } catch (Throwable $e) {
+            throw UnableToCheckFileExistence::forLocation($path, $e);
+        }
+
+        try {
+            // The Upload API has no hourly limit, unlike the Admin API, so
+            // that one is only asked when the folder is missing.
+            $folder = $resource['asset_folder'] ?? $this->client->adminApi()->asset(PublicIds::fromPath($path), [
+                'resource_type' => ResourceTypes::fromPath($path),
+                'type' => 'upload',
+            ])['asset_folder'] ?? null;
+
+            if (!is_string($folder)) {
+                throw new \RuntimeException('Cloudinary did not report an asset folder. Only dynamic folders mode is supported.');
+            }
+
+            return trim($folder, '/');
         } catch (Throwable $e) {
             throw UnableToCheckFileExistence::forLocation($path, $e);
         }
@@ -103,9 +136,20 @@ class CloudinaryAdapter implements FilesystemAdapter, PublicUrlGenerator
     public function writeStream(string $path, $contents, Config $config): void
     {
         try {
-            // Overwriting is intended here: Craft replaces an asset's file
-            // by writing to the same path.
-            $this->upload($path, $contents, overwrite: true);
+            $folder = $this->assetFolder($path);
+
+            if ($folder !== null && $folder !== $this->folder($path)) {
+                throw new \RuntimeException(sprintf(
+                    "The public ID '%s' is already used by a file in the folder '%s'",
+                    PublicIds::fromPath($path),
+                    $folder,
+                ));
+            }
+
+            // Craft replaces an asset's file by writing to the same path, so
+            // a file stored at this path is overwritten. Any other write
+            // must create the public ID.
+            $this->upload($path, $contents, overwrite: $folder !== null);
         } catch (Throwable $e) {
             throw UnableToWriteFile::atLocation($path, $e->getMessage(), $e);
         }
@@ -140,6 +184,23 @@ class CloudinaryAdapter implements FilesystemAdapter, PublicUrlGenerator
     public function delete(string $path): void
     {
         try {
+            $folder = $this->assetFolder($path);
+
+            if ($folder === null) {
+                return;
+            }
+
+            if ($folder !== $this->folder($path)) {
+                CloudinaryPlugin::log(sprintf(
+                    "Kept the Cloudinary file with the public ID '%s': '%s' was to be deleted, but the file is in the folder '%s'",
+                    PublicIds::fromPath($path),
+                    $path,
+                    $folder,
+                ), 'warning');
+
+                return;
+            }
+
             $this->client->uploadApi()->destroy(PublicIds::fromPath($path), [
                 'resource_type' => ResourceTypes::fromPath($path),
                 'type' => 'upload',
@@ -350,6 +411,9 @@ class CloudinaryAdapter implements FilesystemAdapter, PublicUrlGenerator
         }
     }
 
+    /**
+     * The file stored under the path's public ID, whichever folder it is in.
+     */
     private function resource(string $path): ApiResponse
     {
         return $this->client->uploadApi()->explicit(PublicIds::fromPath($path), [

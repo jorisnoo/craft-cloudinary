@@ -63,6 +63,11 @@ class RecordingUploadApi extends \Cloudinary\Api\Upload\UploadApi
 
         return null;
     }
+
+    public function explicit(string $publicId, array $options = []): mixed
+    {
+        throw new \Cloudinary\Api\Exception\NotFound("Resource not found - {$publicId}");
+    }
 }
 
 class RecordingAdminApi extends \Cloudinary\Api\Admin\AdminApi
@@ -123,7 +128,7 @@ describe('CloudinaryAdapter file operations', function() {
             ->and($options['public_id'])->toBe('hero')
             ->and($options['resource_type'])->toBe('image')
             ->and($options['asset_folder'])->toBe('photos')
-            ->and($options['overwrite'])->toBeTrue();
+            ->and($options['overwrite'])->toBeFalse();
     });
 
     it('updates the asset folder when only the folder changes, including moves to the root', function() {

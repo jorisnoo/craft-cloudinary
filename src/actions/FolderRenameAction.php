@@ -80,24 +80,29 @@ class FolderRenameAction extends BaseCloudinaryAction
 
         // If the "from" folder exists, but no target folder, move the existing one
         if ($oldFolder) {
-            $descendantFolders = $assets->getAllDescendantFolders($oldFolder, withParent: false);
+            // All or nothing: once the folder itself has its new path, a
+            // retry of this webhook finds the target present and stops, so
+            // subfolders left behind would keep their old paths for good.
+            Craft::$app->getDb()->transaction(function() use ($assets, $oldFolder, $fromPath, $toPath) {
+                $descendantFolders = $assets->getAllDescendantFolders($oldFolder, withParent: false);
 
-            // Get the parent folder by passing the dirname of the new folder destination
-            $newParentFolder = $this->firstOrCreateFolder(dirname($toPath));
+                // Get the parent folder by passing the dirname of the new folder destination
+                $newParentFolder = $this->firstOrCreateFolder(dirname($toPath));
 
-            $oldFolder->path = $toPath;
-            $oldFolder->name = basename(rtrim($toPath, '/'));
-            $oldFolder->parentId = $newParentFolder->id;
-            $assets->storeFolderRecord($oldFolder);
+                $oldFolder->path = $toPath;
+                $oldFolder->name = basename(rtrim($toPath, '/'));
+                $oldFolder->parentId = $newParentFolder->id;
+                $assets->storeFolderRecord($oldFolder);
 
-            foreach ($descendantFolders as $descendantFolder) {
-                if (!str_starts_with((string) $descendantFolder->path, $fromPath)) {
-                    continue;
+                foreach ($descendantFolders as $descendantFolder) {
+                    if (!str_starts_with((string) $descendantFolder->path, $fromPath)) {
+                        continue;
+                    }
+
+                    $descendantFolder->path = $toPath . substr($descendantFolder->path, strlen($fromPath));
+                    $assets->storeFolderRecord($descendantFolder);
                 }
-
-                $descendantFolder->path = $toPath . substr($descendantFolder->path, strlen($fromPath));
-                $assets->storeFolderRecord($descendantFolder);
-            }
+            });
 
             return $oldFolder;
         }

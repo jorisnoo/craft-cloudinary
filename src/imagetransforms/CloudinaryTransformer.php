@@ -22,7 +22,7 @@ class CloudinaryTransformer extends Component implements ImageTransformerInterfa
             'width' => $imageTransform->width,
             'height' => $imageTransform->height,
             'crop' => ImageTransforms::mapModeToCrop($imageTransform->mode, $imageTransform->upscale),
-            'gravity' => $this->_mapPositionToGravity($imageTransform->position),
+            'gravity' => ImageTransforms::mapPositionToGravity($imageTransform->position),
             'flags' => $imageTransform->interlace !== 'none' ? 'progressive' : null,
             'quality' => $imageTransform->quality,
             'background' => $imageTransform->fill,
@@ -61,20 +61,5 @@ class CloudinaryTransformer extends Component implements ImageTransformerInterfa
         } catch (\Throwable $e) {
             Cloudinary::log("Failed to invalidate transforms for asset {$asset->id}: {$e->getMessage()}", 'warning');
         }
-    }
-
-    private function _mapPositionToGravity(string $position): string
-    {
-        return match ($position) {
-            'top-left' => 'north_west',
-            'top-center' => 'north',
-            'top-right' => 'north_east',
-            'center-left' => 'west',
-            'center-right' => 'east',
-            'bottom-left' => 'south_west',
-            'bottom-center' => 'south',
-            'bottom-right' => 'south_east',
-            default => 'center',
-        };
     }
 }

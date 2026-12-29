@@ -10,6 +10,7 @@ use Noo\CraftCloudinary\Cloudinary;
 use Noo\CraftCloudinary\fs\CloudinaryFs;
 use Noo\CraftCloudinary\helpers\PublicIds;
 use Noo\CraftCloudinary\helpers\RawImageDimensions;
+use Noo\CraftCloudinary\jobs\RemovePathFromCloudinaryPublicId;
 
 class AssetUploadAction extends BaseCloudinaryAction
 {
@@ -39,7 +40,27 @@ class AssetUploadAction extends BaseCloudinaryAction
             return;
         }
 
-        $this->removePathFromPublicId($publicId, $resourceType);
+        if (PublicIds::hasPath($publicId)) {
+            // Craft addresses a file by the last part of its public ID. An
+            // asset created now would point at whichever file has that
+            // public ID today, so it is created once the path is removed.
+            $this->pushJob(new RemovePathFromCloudinaryPublicId(
+                $this->volumeId,
+                $publicId,
+                $resourceType,
+                [
+                    'assetFolder' => $assetFolder,
+                    'displayName' => $displayName,
+                    'size' => $size,
+                    'width' => $width,
+                    'height' => $height,
+                    'format' => $format,
+                    'createdAt' => $createdAt,
+                ],
+            ));
+
+            return;
+        }
 
         $folder = (new FolderCreateAction($this->volumeId))->firstOrCreate($relativeFolder);
 

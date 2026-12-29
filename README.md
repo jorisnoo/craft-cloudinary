@@ -33,6 +33,10 @@ To start using the filesystem, visit **Settings** → **Assets** → **Volumes**
 
 > **Important:** Only one Cloudinary-backed Craft asset volume is supported. Do not configure multiple storage volumes, including volumes separated by Cloudinary subpaths. Cloudinary can still be used as the transform filesystem for other volumes.
 
+### File names
+
+Cloudinary identifies a file by its public ID, which the plugin takes from the filename and not from the folder. Two files in different folders of a Cloudinary volume therefore can't have the same name. When an editor uploads a file or renames one to a name that is used in another folder, Craft reports the name as taken and suggests another one. Choosing "Replace it" never replaces or deletes the file in the other folder: the file keeps its own name instead.
+
 ## Image Transformations
 
 The plugin supports all of [Craft's native transform options](https://craftcms.com/docs/5.x/system/image-transforms.html), including mode (fit, letterbox, stretch, crop), position, quality, and format.
@@ -51,7 +55,9 @@ You can also use any of [Cloudinary's transformation options](https://cloudinary
 <img src="{{ asset.getUrl(thumb) }}">
 ```
 
-Transformation options should be in camelCase (`aspect_ratio` → `aspectRatio`, `fetch_format` → `fetchFormat`).
+Cloudinary's options can be written in camelCase (`aspectRatio`, `fetchFormat`) or in Cloudinary's own snake_case (`aspect_ratio`, `fetch_format`).
+
+Craft's options keep working next to Cloudinary's. As in Craft, a transform with a width or height crops to that size unless you set a `mode` or a Cloudinary `crop`. `position` sets the gravity, `fill` the background and `interlace` progressive loading. When you set both, the Cloudinary option (`crop`, `gravity`, `background`, `flags`) wins over the Craft option it replaces.
 
 ## Webhook Notifications
 
@@ -71,6 +77,8 @@ Replace `{VOLUME_ID}` with your asset volume ID.
 
 Changes made from Craft also trigger webhooks. Craft updates its own records for those, so webhooks echoing an upload, move, rename or folder change made from Craft in the last 5 minutes are skipped. A change made directly in Cloudinary to the same asset or folder within that window is picked up by the next `cloudinary/sync`.
 
+When a move or folder rename made from Craft fails partway, for example at Cloudinary's hourly Admin API limit, Craft keeps its old records. Webhooks for the files that did move are then applied from that moment on, and the next `cloudinary/sync` moves the remaining assets to where their files are. Craft may then show both the old and the new folder: move the remaining files instead of renaming the folder again.
+
 ### Supported notification types
 
 - `upload` — creates assets in Craft
@@ -79,6 +87,13 @@ Changes made from Craft also trigger webhooks. Craft updates its own records for
 - `move` / `move_or_rename_asset_folder` — moves assets between folders
 - `resource_display_name_changed` — updates asset titles
 - `create_folder` / `delete_folder` — manages folder structure
+
+Craft can only use files whose public ID has no folder path in it. When a file is uploaded to Cloudinary with such a public ID, for example `blog/photo` from an upload preset that adds the folder, a queue job renames it to `photo` first and the Craft asset is created after that. If another file already has the public ID `photo`, the job fails and no Craft asset is created. To resolve this, rename one of the two files in Cloudinary:
+
+- If you rename the file that has the public ID `photo`, retry the job or run `cloudinary/remove-paths-from-public-ids/scan`. Either one removes the path from `blog/photo` and creates its Craft asset.
+- If you rename `blog/photo` itself, retrying the job does nothing, because the file no longer has that public ID. Run `cloudinary/sync` to create its Craft asset. If the new public ID still has a path, such as `blog/photo2`, a queue job removes it first, so run the sync after that job.
+
+If the file is still missing from Craft after either, run `cloudinary/sync`.
 
 ### Security
 
@@ -94,7 +109,7 @@ php craft cloudinary/sync
 php craft cloudinary/remove-paths-from-public-ids/scan {volumeId}
 ```
 
-The sync command auto-detects all Cloudinary volumes and reconciles them with the Cloudinary Search API. It compares metadata (size, dimensions) and creates, updates, or deletes assets as needed. Ideal for cron jobs or catching up after missed webhooks.
+The sync command auto-detects all Cloudinary volumes and reconciles them with the Cloudinary Search API. It compares metadata (size, dimensions) and creates, updates, moves, or deletes assets as needed. A file that was moved to another folder in Cloudinary keeps its Craft asset, with its ID, relations and field values. Ideal for cron jobs or catching up after missed webhooks.
 
 Craft's built-in Asset Indexes utility also works on Cloudinary volumes and uses the Search API as well (one request per 500 assets, instead of two Admin API calls per folder). Note that the Search index can lag a few seconds behind uploads, so assets uploaded moments before an indexing run may be reported as missing. Prefer `cloudinary/sync`, which guards against this with a grace period and deletion-ratio checks.
 
