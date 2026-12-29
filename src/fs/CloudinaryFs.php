@@ -176,6 +176,14 @@ class CloudinaryFs extends FlysystemFs
     }
 
     /**
+     * The asset keys marked as changed from Craft by the file moves of the
+     * running renameDirectory(), or null when none is running.
+     *
+     * @var string[]|null
+     */
+    private ?array $directoryRenameMarks = null;
+
+    /**
      * renameDirectory() deletes the old directories after moving their files
      * out, so it must see a strongly consistent listing - a Search-lagged one
      * could miss a just-uploaded file, leaving it to be destroyed in the
@@ -185,25 +193,46 @@ class CloudinaryFs extends FlysystemFs
     {
         $parent = dirname($path);
         $newPath = $parent === '.' ? $newName : "{$parent}/{$newName}";
+        $folderKeys = [SyncGuard::folderKey($path), SyncGuard::folderKey($newPath)];
 
-        $this->markChanged(SyncGuard::folderKey($path));
-        $this->markChanged(SyncGuard::folderKey($newPath));
+        $this->markChanged(...$folderKeys);
 
         $this->listViaAdapter = true;
+        $this->directoryRenameMarks = [];
 
         try {
             parent::renameDirectory($path, $newName);
+        } catch (\Throwable $e) {
+            // Craft keeps its old records when the rename fails, so the
+            // webhooks for the files that did move have to be applied.
+            $this->clearChanged(...$folderKeys, ...$this->directoryRenameMarks);
+
+            throw $e;
         } finally {
             $this->listViaAdapter = false;
+            $this->directoryRenameMarks = null;
         }
     }
 
     public function renameFile(string $path, string $newPath, $config = []): void
     {
-        $this->markChanged(PublicIds::keyFromPath($path));
-        $this->markChanged(PublicIds::keyFromPath($newPath));
+        $assetKeys = [PublicIds::keyFromPath($path), PublicIds::keyFromPath($newPath)];
 
-        parent::renameFile($path, $newPath, $config);
+        $this->markChanged(...$assetKeys);
+
+        try {
+            parent::renameFile($path, $newPath, $config);
+        } catch (\Throwable $e) {
+            // Craft doesn't update its records after a failure, so webhooks
+            // for whatever did change in Cloudinary are no longer echoes.
+            $this->clearChanged(...$assetKeys);
+
+            throw $e;
+        }
+
+        if ($this->directoryRenameMarks !== null) {
+            array_push($this->directoryRenameMarks, ...$assetKeys);
+        }
     }
 
     public function copyFile(string $path, string $newPath, $config = []): void
@@ -249,12 +278,18 @@ class CloudinaryFs extends FlysystemFs
         );
     }
 
-    private function markChanged(string $subject): void
+    private function markChanged(string ...$subjects): void
     {
-        $this->syncGuard()->markChangedFromCraft(
-            App::parseEnv($this->cloudName),
-            $subject,
-        );
+        foreach ($subjects as $subject) {
+            $this->syncGuard()->markChangedFromCraft(App::parseEnv($this->cloudName), $subject);
+        }
+    }
+
+    private function clearChanged(string ...$subjects): void
+    {
+        foreach ($subjects as $subject) {
+            $this->syncGuard()->clearChangedFromCraft(App::parseEnv($this->cloudName), $subject);
+        }
     }
 
     protected function syncGuard(): SyncGuard

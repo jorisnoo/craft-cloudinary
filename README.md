@@ -75,6 +75,8 @@ Replace `{VOLUME_ID}` with your asset volume ID.
 
 Changes made from Craft also trigger webhooks. Craft updates its own records for those, so webhooks echoing an upload, move, rename or folder change made from Craft in the last 5 minutes are skipped. A change made directly in Cloudinary to the same asset or folder within that window is picked up by the next `cloudinary/sync`.
 
+When a move or folder rename made from Craft fails partway, for example at Cloudinary's hourly Admin API limit, Craft keeps its old records. Webhooks for the files that did move are then applied from that moment on, and the next `cloudinary/sync` moves the remaining assets to where their files are. Craft may then show both the old and the new folder: move the remaining files instead of renaming the folder again.
+
 ### Supported notification types
 
 - `upload` — creates assets in Craft

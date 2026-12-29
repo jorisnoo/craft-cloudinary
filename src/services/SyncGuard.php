@@ -83,6 +83,15 @@ class SyncGuard extends Component
     }
 
     /**
+     * Forgets a change that failed. Craft keeps its old records then, so
+     * webhooks for what did change in Cloudinary must be applied again.
+     */
+    public function clearChangedFromCraft(string $cloudName, string $subject): void
+    {
+        Craft::$app->getCache()->delete($this->cacheKey('changed', $cloudName, $subject));
+    }
+
+    /**
      * Unlike wasUploadedFromCraft(), this doesn't consume the mark: one
      * change from Craft can echo as several webhooks.
      */
