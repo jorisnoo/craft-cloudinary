@@ -6,11 +6,13 @@ use Cloudinary\Cloudinary;
 use Craft;
 use craft\db\Query;
 use craft\db\Table;
+use craft\errors\FsException;
 use craft\flysystem\base\FlysystemFs;
 use craft\helpers\App;
 use Generator;
 use League\Flysystem\Filesystem;
 use League\Flysystem\FilesystemAdapter;
+use League\Flysystem\FilesystemException;
 use Noo\CraftCloudinary\Cloudinary as CloudinaryPlugin;
 use Noo\CraftCloudinary\helpers\CloudinaryAssetSearch;
 use Noo\CraftCloudinary\helpers\FsListings;
@@ -137,6 +139,43 @@ class CloudinaryFs extends FlysystemFs
     }
 
     /**
+     * Craft asks this before it stores a file under a name, and offers to
+     * replace the file or pick another name when the answer is yes.
+     *
+     * A name is also taken when a file in another folder uses its public ID:
+     * public IDs are unique across the whole account, so that file would
+     * block the write. The one exception is the file Craft is moving right
+     * now, which keeps its public ID and only changes folders.
+     */
+    public function fileExists(string $path): bool
+    {
+        /** @var CloudinaryAdapter $adapter */
+        $adapter = $this->adapter();
+
+        try {
+            $folder = $adapter->assetFolder($path);
+        } catch (FilesystemException $e) {
+            throw new FsException("Unable to check if {$path} exists", 0, $e);
+        }
+
+        if ($folder === null) {
+            return false;
+        }
+
+        $dirname = dirname($path);
+
+        if ($folder === ($dirname === '.' ? '' : trim($dirname, '/'))) {
+            return true;
+        }
+
+        return !$this->syncGuard()->isRelocating(
+            App::parseEnv($this->cloudName),
+            $folder,
+            PublicIds::keyFromPath($path),
+        );
+    }
+
+    /**
      * renameDirectory() deletes the old directories after moving their files
      * out, so it must see a strongly consistent listing - a Search-lagged one
      * could miss a just-uploaded file, leaving it to be destroyed in the
@@ -204,7 +243,7 @@ class CloudinaryFs extends FlysystemFs
 
     private function markUploaded(string $path): void
     {
-        CloudinaryPlugin::getInstance()->syncGuard->markUploaded(
+        $this->syncGuard()->markUploaded(
             App::parseEnv($this->cloudName),
             PublicIds::keyFromPath($path),
         );
@@ -212,10 +251,15 @@ class CloudinaryFs extends FlysystemFs
 
     private function markChanged(string $subject): void
     {
-        CloudinaryPlugin::getInstance()->syncGuard->markChangedFromCraft(
+        $this->syncGuard()->markChangedFromCraft(
             App::parseEnv($this->cloudName),
             $subject,
         );
+    }
+
+    protected function syncGuard(): SyncGuard
+    {
+        return CloudinaryPlugin::getInstance()->syncGuard;
     }
 
     public function getCloudinaryFilesystem(): Filesystem

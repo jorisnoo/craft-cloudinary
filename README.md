@@ -33,6 +33,10 @@ To start using the filesystem, visit **Settings** → **Assets** → **Volumes**
 
 > **Important:** Only one Cloudinary-backed Craft asset volume is supported. Do not configure multiple storage volumes, including volumes separated by Cloudinary subpaths. Cloudinary can still be used as the transform filesystem for other volumes.
 
+### File names
+
+Cloudinary identifies a file by its public ID, which the plugin takes from the filename and not from the folder. Two files in different folders of a Cloudinary volume therefore can't have the same name. When an editor uploads a file or renames one to a name that is used in another folder, Craft reports the name as taken and suggests another one. Choosing "Replace it" never replaces or deletes the file in the other folder: the file keeps its own name instead.
+
 ## Image Transformations
 
 The plugin supports all of [Craft's native transform options](https://craftcms.com/docs/5.x/system/image-transforms.html), including mode (fit, letterbox, stretch, crop), position, quality, and format.
