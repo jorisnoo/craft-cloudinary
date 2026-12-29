@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.3.2] - 2026-12-29
+
+### Fixed
+
+- Moving a file or folder in Craft, or choosing "Replace it", no longer deletes files from Cloudinary. Existence checks, writes and deletions now apply only to the file stored in the given folder. A file with the same name in another folder is left alone.
+- `cloudinary/sync` moves the existing Craft asset when its file was moved in Cloudinary, so its ID, relations and field values are kept.
+- A file uploaded with a folder path in its public ID gets its Craft asset only after the path has been removed. Until then Craft could show, and delete, another file with the same name. Resolving a name clash and running the scan again now creates the missing asset.
+- A folder renamed in Cloudinary is saved together with its subfolders or not at all, so an interrupted webhook can be retried.
+- Webhooks apply again after a move or folder rename made from Craft fails partway. The next sync no longer replaces those assets with new ones.
+- `getImg()` and `setTransform()` no longer run out of memory for images served through Cloudinary fetch.
+- Craft's `mode`, `position`, `fill`, `quality` and `format`, and Cloudinary options in camelCase, are kept when a transform mixes them. Fill colors work with or without `#`.
+
 ## [2.3.1] - 2026-12-14
 
 ### Fixed
