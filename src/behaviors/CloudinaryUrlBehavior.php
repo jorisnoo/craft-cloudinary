@@ -67,13 +67,8 @@ class CloudinaryUrlBehavior extends Behavior
     {
         $asset = $this->owner;
 
-        if (isset($transform['mode'])) {
-            $mode = $transform['mode'];
-            $upscale = $transform['upscale'] ?? true;
-            unset($transform['mode']);
-            unset($transform['upscale']);
-
-            $transform['crop'] = ImageTransforms::mapModeToCrop($mode, $upscale);
+        if ($transform !== null) {
+            $transform = ImageTransforms::toCloudinaryOptions($transform);
         }
 
         $volume = $asset->getVolume();

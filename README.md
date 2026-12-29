@@ -55,7 +55,9 @@ You can also use any of [Cloudinary's transformation options](https://cloudinary
 <img src="{{ asset.getUrl(thumb) }}">
 ```
 
-Transformation options should be in camelCase (`aspect_ratio` → `aspectRatio`, `fetch_format` → `fetchFormat`).
+Cloudinary's options can be written in camelCase (`aspectRatio`, `fetchFormat`) or in Cloudinary's own snake_case (`aspect_ratio`, `fetch_format`).
+
+Craft's options keep working next to Cloudinary's. As in Craft, a transform with a width or height crops to that size unless you set a `mode` or a Cloudinary `crop`. `position` sets the gravity, `fill` the background and `interlace` progressive loading. When you set both, the Cloudinary option (`crop`, `gravity`, `background`, `flags`) wins over the Craft option it replaces.
 
 ## Webhook Notifications
 

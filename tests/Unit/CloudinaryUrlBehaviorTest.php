@@ -169,6 +169,44 @@ it('builds the fetch URL for a transform stored on the asset, as getImg() and se
         ->and($asset->storedTransform)->toBe(['width' => 300]);
 });
 
+it('keeps Craft options and camelCase names in transforms that set a format or Cloudinary options', function(array $transform, string $expected) {
+    $cloudinaryFs = urlBehaviorCloudinaryFs();
+    $behavior = new CloudinaryUrlBehavior();
+    $behavior->owner = urlBehaviorAsset($cloudinaryFs, $cloudinaryFs, null, 'gallery/foo.jpg');
+
+    expect($behavior->getCloudinaryUrl($transform))->toBe("https://res.cloudinary.com/demo/image/upload/{$expected}");
+})->with([
+    'default crop with a format' => [
+        ['width' => 300, 'height' => 300, 'format' => 'webp'],
+        'c_fill,h_300,w_300/foo.webp',
+    ],
+    'position, fill and interlace with a format' => [
+        ['width' => 300, 'height' => 200, 'mode' => 'crop', 'position' => 'top-center', 'format' => 'webp', 'fill' => '#ff0000', 'interlace' => 'line'],
+        'b_rgb:ff0000,c_fill,fl_progressive,g_north,h_200,w_300/foo.webp',
+    ],
+    'camelCase Cloudinary options with an explicit crop' => [
+        ['width' => 100, 'crop' => 'fill', 'aspectRatio' => '16:9', 'fetchFormat' => 'auto'],
+        'ar_16:9,c_fill,f_auto,w_100/foo.jpg',
+    ],
+    'the README example' => [
+        ['width' => 100, 'height' => 100, 'quality' => 75, 'opacity' => 33, 'border' => '5px_solid_rgb:999'],
+        'bo_5px_solid_rgb:999,c_fill,h_100,o_33,q_75,w_100/foo.jpg',
+    ],
+]);
+
+it('keeps Craft options for transform-only fetch delivery', function() {
+    $behavior = new CloudinaryUrlBehavior();
+    $behavior->owner = urlBehaviorAsset(
+        $this->createMock(FsInterface::class),
+        urlBehaviorCloudinaryFs(),
+        'https://example.com/images/foo.jpg',
+        'images/foo.jpg',
+    );
+
+    expect($behavior->getCloudinaryUrl(['width' => 300, 'height' => 200, 'position' => 'bottom-right', 'fetchFormat' => 'auto']))
+        ->toBe('https://res.cloudinary.com/demo/image/fetch/c_fill,f_auto,g_south_east,h_200,w_300/https://example.com/images/foo.jpg');
+});
+
 it('uses only the basename for assets stored in Cloudinary', function() {
     $cloudinaryFs = urlBehaviorCloudinaryFs();
     $asset = urlBehaviorAsset(

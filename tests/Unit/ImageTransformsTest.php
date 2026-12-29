@@ -80,3 +80,89 @@ describe('isNativeTransform', function() {
         expect(ImageTransforms::isNativeTransform($allNative))->toBeTrue();
     });
 });
+
+describe('toCloudinaryOptions', function() {
+    it('applies Craft\'s default crop mode when a size is given', function() {
+        expect(ImageTransforms::toCloudinaryOptions(['width' => 300, 'height' => 300, 'format' => 'webp']))
+            ->toBe(['width' => 300, 'height' => 300, 'format' => 'webp', 'crop' => 'fill']);
+    });
+
+    it('adds no crop mode without a size', function() {
+        expect(ImageTransforms::toCloudinaryOptions(['format' => 'webp', 'opacity' => 50]))
+            ->toBe(['format' => 'webp', 'opacity' => 50]);
+    });
+
+    it('translates Craft\'s options next to Cloudinary\'s', function() {
+        expect(ImageTransforms::toCloudinaryOptions([
+            'width' => 300,
+            'height' => 200,
+            'mode' => 'letterbox',
+            'upscale' => false,
+            'position' => 'top-center',
+            'fill' => '#ff0000',
+            'interlace' => 'line',
+            'quality' => 75,
+            'opacity' => 33,
+        ]))->toBe([
+            'width' => 300,
+            'height' => 200,
+            'quality' => 75,
+            'opacity' => 33,
+            'crop' => 'lpad',
+            'gravity' => 'north',
+            'flags' => 'progressive',
+            'background' => '#ff0000',
+        ]);
+    });
+
+    it('lets explicit Cloudinary options win over the Craft options they replace', function() {
+        expect(ImageTransforms::toCloudinaryOptions([
+            'width' => 100,
+            'mode' => 'fit',
+            'crop' => 'thumb',
+            'position' => 'top-left',
+            'gravity' => 'face',
+            'fill' => '#ff0000',
+            'background' => 'auto',
+            'interlace' => 'line',
+            'flags' => 'lossy',
+        ]))->toBe(['width' => 100, 'crop' => 'thumb', 'gravity' => 'face', 'background' => 'auto', 'flags' => 'lossy']);
+    });
+
+    it('does not interlace when Craft is told not to', function() {
+        expect(ImageTransforms::toCloudinaryOptions(['interlace' => 'none']))->toBe([]);
+    });
+
+    it('accepts Cloudinary options in camelCase and in snake_case', function() {
+        expect(ImageTransforms::toCloudinaryOptions([
+            'crop' => 'fill',
+            'aspectRatio' => '16:9',
+            'fetchFormat' => 'auto',
+            'default_image' => 'placeholder',
+            '$myVariable' => 10,
+            'transformation' => [['startOffset' => 2], 'named'],
+        ]))->toBe([
+            'crop' => 'fill',
+            'aspect_ratio' => '16:9',
+            'fetch_format' => 'auto',
+            'default_image' => 'placeholder',
+            '$myVariable' => 10,
+            'transformation' => [['start_offset' => 2], 'named'],
+        ]);
+    });
+
+    it('leaves the options the image transformer builds unchanged', function() {
+        $options = [
+            'width' => 100,
+            'height' => null,
+            'crop' => 'fit',
+            'gravity' => 'center',
+            'flags' => null,
+            'quality' => null,
+            'background' => null,
+            'fetch_format' => 'auto',
+        ];
+
+        expect(ImageTransforms::toCloudinaryOptions($options))->toBe($options);
+    });
+});

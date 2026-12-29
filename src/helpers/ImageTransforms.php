@@ -17,6 +17,92 @@ class ImageTransforms
         };
     }
 
+    public static function mapPositionToGravity(string $position): string
+    {
+        return match ($position) {
+            'top-left' => 'north_west',
+            'top-center' => 'north',
+            'top-right' => 'north_east',
+            'center-left' => 'west',
+            'center-right' => 'east',
+            'bottom-left' => 'south_west',
+            'bottom-center' => 'south',
+            'bottom-right' => 'south_east',
+            default => 'center',
+        };
+    }
+
+    /**
+     * Turns a transform array from a template into the options the
+     * Cloudinary SDK understands.
+     *
+     * Such an array can mix Craft's options with Cloudinary's, and name
+     * Cloudinary's in camelCase. The SDK only knows its own snake_case
+     * names and drops everything else without a warning, so Craft's
+     * options are translated first. An explicit Cloudinary option wins
+     * over the Craft option that maps to it.
+     */
+    public static function toCloudinaryOptions(array $transform): array
+    {
+        $options = self::snakeCaseKeys($transform);
+
+        $mode = $options['mode'] ?? null;
+        $upscale = $options['upscale'] ?? true;
+        $position = $options['position'] ?? null;
+        $interlace = $options['interlace'] ?? null;
+        $fill = $options['fill'] ?? null;
+        unset($options['mode'], $options['upscale'], $options['position'], $options['interlace'], $options['fill']);
+
+        // Craft crops to the given size unless told otherwise. Without a
+        // crop mode Cloudinary would stretch the image instead.
+        if ($mode === null && (isset($options['width']) || isset($options['height']))) {
+            $mode = 'crop';
+        }
+
+        if ($mode !== null) {
+            $options['crop'] ??= self::mapModeToCrop($mode, (bool) $upscale);
+        }
+
+        if ($position !== null) {
+            $options['gravity'] ??= self::mapPositionToGravity($position);
+        }
+
+        if ($interlace !== null && $interlace !== 'none') {
+            $options['flags'] ??= 'progressive';
+        }
+
+        if ($fill !== null) {
+            $options['background'] ??= $fill;
+        }
+
+        return $options;
+    }
+
+    /**
+     * Variables (`$name`) keep their names. A chain of transformations is
+     * converted step by step.
+     */
+    private static function snakeCaseKeys(array $options): array
+    {
+        $result = [];
+
+        foreach ($options as $name => $value) {
+            if (is_string($name) && !str_starts_with($name, '$')) {
+                $name = strtolower(preg_replace('/(?<=[a-z0-9])[A-Z]/', '_$0', $name));
+            }
+
+            if ($name === 'transformation' && is_array($value)) {
+                $value = array_is_list($value)
+                    ? array_map(static fn($step) => is_array($step) ? self::snakeCaseKeys($step) : $step, $value)
+                    : self::snakeCaseKeys($value);
+            }
+
+            $result[$name] = $value;
+        }
+
+        return $result;
+    }
+
     public static function isNativeTransform(mixed $transform): bool
     {
         if (is_array($transform)) {
