@@ -60,6 +60,7 @@ class SyncController extends Controller
             $failed += $stats['failed'];
             $this->stdout("  Failed: {$stats['failed']}\n");
             $this->stdout("  Created: {$stats['created']}\n");
+            $this->stdout("  Moved: {$stats['moved']}\n");
             $this->stdout("  Deleted: {$stats['deleted']}\n");
             $this->stdout("  Updated: {$stats['updated']}\n");
             $this->stdout("  Unchanged: {$stats['unchanged']}\n");

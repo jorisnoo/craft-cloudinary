@@ -98,7 +98,7 @@ php craft cloudinary/sync
 php craft cloudinary/remove-paths-from-public-ids/scan {volumeId}
 ```
 
-The sync command auto-detects all Cloudinary volumes and reconciles them with the Cloudinary Search API. It compares metadata (size, dimensions) and creates, updates, or deletes assets as needed. Ideal for cron jobs or catching up after missed webhooks.
+The sync command auto-detects all Cloudinary volumes and reconciles them with the Cloudinary Search API. It compares metadata (size, dimensions) and creates, updates, moves, or deletes assets as needed. A file that was moved to another folder in Cloudinary keeps its Craft asset, with its ID, relations and field values. Ideal for cron jobs or catching up after missed webhooks.
 
 Craft's built-in Asset Indexes utility also works on Cloudinary volumes and uses the Search API as well (one request per 500 assets, instead of two Admin API calls per folder). Note that the Search index can lag a few seconds behind uploads, so assets uploaded moments before an indexing run may be reported as missing. Prefer `cloudinary/sync`, which guards against this with a grace period and deletion-ratio checks.
 

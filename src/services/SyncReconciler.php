@@ -53,6 +53,7 @@ class SyncReconciler extends Component
         $stats = [
             'failed' => 0,
             'created' => 0,
+            'moved' => 0,
             'deleted' => 0,
             'updated' => 0,
             'unchanged' => 0,
@@ -86,6 +87,9 @@ class SyncReconciler extends Component
             $craftIndex[$key][] = $craftAsset;
         }
 
+        [$moved, $ambiguous] = $this->findMovedAssets($cloudinaryIndex, $craftIndex);
+        $keptIds = array_flip(array_merge(array_column($moved, 'id'), ...array_values($ambiguous)));
+
         $toDelete = [];
         $inGracePeriod = 0;
         foreach ($craftIndex as $key => $craftAssetsForKey) {
@@ -94,6 +98,10 @@ class SyncReconciler extends Component
             }
 
             foreach ($craftAssetsForKey as $craftAsset) {
+                if (isset($keptIds[$craftAsset['id']])) {
+                    continue;
+                }
+
                 if ($this->isWithinDeleteGracePeriod($craftAsset['dateCreated'] ?? null)) {
                     $inGracePeriod++;
                     continue;
@@ -136,8 +144,28 @@ class SyncReconciler extends Component
             );
         }
 
-        // Assets in Cloudinary but not in Craft -> create
+        // Assets in Cloudinary but not in Craft -> move or create
         foreach ($cloudinaryIndex as $key => $resource) {
+            if (isset($moved[$key])) {
+                if ($dryRun || $this->moveCraftAsset($client, $volumeId, $moved[$key], $resource)) {
+                    $stats['moved']++;
+                } else {
+                    $stats['failed']++;
+                    Cloudinary::log("Reconciler: failed to move asset #{$moved[$key]['id']}", 'error');
+                }
+                continue;
+            }
+
+            if (isset($ambiguous[$key])) {
+                Cloudinary::log(sprintf(
+                    "Reconciler: Cloudinary asset '%s' was moved to '%s', but Craft assets %s all point at it - keeping all of them where they are, move one and remove the others manually",
+                    $resource['public_id'],
+                    $resource['asset_folder'] ?? '',
+                    implode(',', $ambiguous[$key]),
+                ), 'warning');
+                continue;
+            }
+
             if (isset($craftIndex[$key])) {
                 if (count($craftIndex[$key]) > 1) {
                     Cloudinary::log(sprintf(
@@ -192,6 +220,58 @@ class SyncReconciler extends Component
         }
 
         return $stats;
+    }
+
+    /**
+     * Finds files that were moved to another folder in Cloudinary.
+     *
+     * Such a file is missing from its old folder and new in another one.
+     * Public IDs are unique across the account, so it is the same file:
+     * its Craft asset has to follow it instead of being deleted and
+     * recreated, which would lose its ID, relations and edited fields.
+     *
+     * @param array<string, array> $cloudinaryIndex
+     * @param array<string, array[]> $craftIndex
+     * @return array{array<string, array>, array<string, int[]>} the Craft
+     * asset to move, and the IDs of Craft assets that can't be told apart,
+     * both by the key of the Cloudinary asset
+     */
+    private function findMovedAssets(array $cloudinaryIndex, array $craftIndex): array
+    {
+        $missing = [];
+        foreach ($craftIndex as $key => $craftAssetsForKey) {
+            if (isset($cloudinaryIndex[$key])) {
+                continue;
+            }
+
+            foreach ($craftAssetsForKey as $craftAsset) {
+                $missing[PublicIds::keyFromPath($craftAsset['filename'])][] = $craftAsset;
+            }
+        }
+
+        $moved = [];
+        $ambiguous = [];
+        foreach ($cloudinaryIndex as $key => $resource) {
+            // Craft addresses files by the last part of the public ID, so
+            // one that contains a path doesn't identify a Craft asset.
+            if (isset($craftIndex[$key]) || PublicIds::hasPath($resource['public_id'])) {
+                continue;
+            }
+
+            $candidates = $missing[PublicIds::keyFromResource(
+                $resource['resource_type'],
+                $resource['public_id'],
+                $resource['format'] ?? null,
+            )] ?? [];
+
+            if (count($candidates) === 1) {
+                $moved[$key] = $candidates[0];
+            } elseif (count($candidates) > 1) {
+                $ambiguous[$key] = array_column($candidates, 'id');
+            }
+        }
+
+        return [$moved, $ambiguous];
     }
 
     private function fetchAllCloudinaryAssets($client, string $volumeSubpath = ''): array
@@ -362,6 +442,33 @@ class SyncReconciler extends Component
             return false;
         }
 
+        $this->applyMetadata($client, $asset, $craftAsset, $cloudinaryResource);
+
+        $asset->setScenario(Asset::SCENARIO_INDEX);
+        return Craft::$app->getElements()->saveElement($asset);
+    }
+
+    protected function moveCraftAsset($client, int $volumeId, array $craftAsset, array $cloudinaryResource): bool
+    {
+        $asset = Asset::find()->id($craftAsset['id'])->one();
+
+        if ($asset === null) {
+            return false;
+        }
+
+        $folder = (new FolderCreateAction($volumeId))->firstOrCreate($cloudinaryResource['asset_folder'] ?? '');
+
+        // Setting folderId directly only updates the record; Craft won't
+        // try to move the file, which is already in place.
+        $asset->folderId = $folder->id;
+        $this->applyMetadata($client, $asset, $craftAsset, $cloudinaryResource);
+
+        $asset->setScenario(Asset::SCENARIO_INDEX);
+        return Craft::$app->getElements()->saveElement($asset);
+    }
+
+    private function applyMetadata($client, Asset $asset, array $craftAsset, array $cloudinaryResource): void
+    {
         if (isset($cloudinaryResource['bytes'])) {
             $asset->size = $cloudinaryResource['bytes'];
         }
@@ -379,9 +486,6 @@ class SyncReconciler extends Component
         if ($this->isMissingRawImageDimensions($craftAsset, $cloudinaryResource)) {
             [$asset->width, $asset->height] = $this->fetchRawImageDimensions($client, $cloudinaryResource) ?? [null, null];
         }
-
-        $asset->setScenario(Asset::SCENARIO_INDEX);
-        return Craft::$app->getElements()->saveElement($asset);
     }
 
     protected function createCraftAsset($client, int $volumeId, array $resource): bool

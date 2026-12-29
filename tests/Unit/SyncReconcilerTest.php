@@ -355,3 +355,134 @@ it('counts only persisted changes and previews without writing', function() {
         ->toMatchArray(['created' => 1, 'updated' => 0, 'deleted' => 0, 'failed' => 3])
         ->and($reconciler->writes)->toBe(4);
 });
+
+class MoveTrackingReconciler extends SyncReconciler
+{
+    public array $created = [];
+    public array $moved = [];
+    public array $deleted = [];
+
+    protected function createCraftAsset($client, int $volumeId, array $resource): bool
+    {
+        $this->created[] = $resource['public_id'];
+        return true;
+    }
+
+    protected function moveCraftAsset($client, int $volumeId, array $craftAsset, array $cloudinaryResource): bool
+    {
+        $this->moved[$craftAsset['id']] = $cloudinaryResource['asset_folder'];
+        return true;
+    }
+
+    protected function deleteCraftAsset(int $id): bool
+    {
+        $this->deleted[] = $id;
+        return true;
+    }
+}
+
+describe('SyncReconciler with files moved in Cloudinary', function() {
+    beforeEach(function() {
+        $this->reconciler = new MoveTrackingReconciler();
+        $this->reconcile = function(array $remote, array $local, bool $dryRun = false, bool $force = false) {
+            $method = new ReflectionMethod(SyncReconciler::class, 'reconcileAssets');
+
+            return $method->invoke($this->reconciler, 1, null, $remote, $local, $dryRun, $force);
+        };
+        $this->remote = fn(string $publicId, string $folder, string $type = 'image', string $format = 'jpg') => [
+            'resource_type' => $type, 'public_id' => $publicId, 'format' => $format, 'bytes' => 1, 'asset_folder' => $folder,
+        ];
+        $this->local = fn(int $id, string $filename, string $folderPath) => [
+            'id' => $id, 'filename' => $filename, 'folderPath' => $folderPath, 'size' => 1,
+            'dateCreated' => '2020-01-01 00:00:00',
+        ];
+    });
+
+    it('moves the existing Craft asset instead of deleting and recreating it', function() {
+        $remote = [($this->remote)('two', 'archive')];
+        $local = [($this->local)(3, 'two.jpg', 'photos/')];
+        foreach (range(10, 23) as $id) {
+            $remote[] = ($this->remote)("file{$id}", 'photos');
+            $local[] = ($this->local)($id, "file{$id}.jpg", 'photos/');
+        }
+
+        expect(($this->reconcile)($remote, $local))
+            ->toMatchArray(['moved' => 1, 'created' => 0, 'deleted' => 0, 'failed' => 0, 'unchanged' => 14])
+            ->and($this->reconciler->moved)->toBe([3 => 'archive'])
+            ->and($this->reconciler->created)->toBe([])
+            ->and($this->reconciler->deleted)->toBe([]);
+    });
+
+    it('matches a moved .jpeg asset to the jpg format Cloudinary reports', function() {
+        ($this->reconcile)([($this->remote)('photo', '')], [($this->local)(3, 'photo.jpeg', 'photos/')]);
+
+        expect($this->reconciler->moved)->toBe([3 => ''])
+            ->and($this->reconciler->created)->toBe([])
+            ->and($this->reconciler->deleted)->toBe([]);
+    });
+
+    it('does not count moved files against the deletion limit', function() {
+        $remote = [];
+        $local = [];
+        foreach (range(1, 4) as $id) {
+            $remote[] = ($this->remote)("file{$id}", 'new');
+            $local[] = ($this->local)($id, "file{$id}.jpg", 'old/');
+        }
+
+        expect(($this->reconcile)($remote, $local))->toMatchArray(['moved' => 4, 'deleted' => 0])
+            ->and(array_keys($this->reconciler->moved))->toBe([1, 2, 3, 4]);
+    });
+
+    it('previews a move without writing', function() {
+        expect(($this->reconcile)([($this->remote)('two', 'archive')], [($this->local)(3, 'two.jpg', 'photos/')], dryRun: true))
+            ->toMatchArray(['moved' => 1, 'created' => 0, 'deleted' => 0])
+            ->and($this->reconciler->moved)->toBe([]);
+    });
+
+    it('leaves the Craft assets alone when several of them match the moved file', function() {
+        $remote = [($this->remote)('two', 'archive'), ($this->remote)('other', 'photos')];
+        $local = [
+            ($this->local)(3, 'two.jpg', 'photos/'),
+            ($this->local)(4, 'two.jpg', 'drafts/'),
+            ($this->local)(5, 'other.jpg', 'photos/'),
+        ];
+
+        expect(($this->reconcile)($remote, $local, force: true))
+            ->toMatchArray(['moved' => 0, 'created' => 0, 'deleted' => 0, 'failed' => 0, 'unchanged' => 1])
+            ->and($this->reconciler->moved)->toBe([])
+            ->and($this->reconciler->created)->toBe([])
+            ->and($this->reconciler->deleted)->toBe([]);
+    });
+
+    it('still deletes and creates assets for different files', function() {
+        $remote = [($this->remote)('new', 'archive'), ($this->remote)('kept', 'photos')];
+        $local = [($this->local)(3, 'gone.jpg', 'photos/'), ($this->local)(4, 'kept.jpg', 'photos/')];
+
+        expect(($this->reconcile)($remote, $local, force: true))
+            ->toMatchArray(['moved' => 0, 'created' => 1, 'deleted' => 1])
+            ->and($this->reconciler->created)->toBe(['new'])
+            ->and($this->reconciler->deleted)->toBe([3]);
+    });
+
+    it('does not match files of another resource type', function() {
+        $remote = [($this->remote)('clip', 'archive', 'video', 'mp4'), ($this->remote)('kept', 'photos')];
+        $local = [($this->local)(3, 'clip.jpg', 'photos/'), ($this->local)(4, 'kept.jpg', 'photos/')];
+
+        ($this->reconcile)($remote, $local, force: true);
+
+        expect($this->reconciler->moved)->toBe([])
+            ->and($this->reconciler->created)->toBe(['clip'])
+            ->and($this->reconciler->deleted)->toBe([3]);
+    });
+
+    it('does not move a Craft asset to a file whose public ID contains a path', function() {
+        $remote = [($this->remote)('blog/photo', 'blog'), ($this->remote)('kept', 'photos')];
+        $local = [($this->local)(3, 'photo.jpg', 'products/'), ($this->local)(4, 'kept.jpg', 'photos/')];
+
+        ($this->reconcile)($remote, $local, force: true);
+
+        expect($this->reconciler->moved)->toBe([])
+            ->and($this->reconciler->created)->toBe([])
+            ->and($this->reconciler->deleted)->toBe([3]);
+    });
+});
