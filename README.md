@@ -84,6 +84,8 @@ Changes made from Craft also trigger webhooks. Craft updates its own records for
 - `resource_display_name_changed` — updates asset titles
 - `create_folder` / `delete_folder` — manages folder structure
 
+Craft can only use files whose public ID has no folder path in it. When a file is uploaded to Cloudinary with such a public ID, for example `blog/photo` from an upload preset that adds the folder, a queue job renames it to `photo` first and the Craft asset is created after that. If another file already has the public ID `photo`, the job fails and no Craft asset is created. Rename one of the two files in Cloudinary, then retry the job or run `cloudinary/remove-paths-from-public-ids/scan`.
+
 ### Security
 
 Webhook requests are verified using Cloudinary's HMAC-SHA1 signature (via `X-Cld-Signature` and `X-Cld-Timestamp` headers). Signatures older than 2 hours are rejected.

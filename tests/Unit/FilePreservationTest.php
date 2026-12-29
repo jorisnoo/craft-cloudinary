@@ -15,6 +15,7 @@ use Noo\CraftCloudinary\listeners\AssetEventListener;
 use Noo\CraftCloudinary\services\SyncGuard;
 use Noo\CraftCloudinary\Tests\Support\InMemoryCloudinary;
 use Noo\CraftCloudinary\Tests\Support\InMemoryCloudinaryFs;
+use Noo\CraftCloudinary\Tests\Support\StubVolume;
 use yii\base\ModelEvent;
 
 beforeEach(function() {
@@ -111,24 +112,6 @@ describe('CloudinaryAdapter with same-named files in different folders', functio
     });
 });
 
-class PreservationTestVolume extends Volume
-{
-    public function __construct(private readonly FsInterface $testFs, private readonly string $testSubpath = '')
-    {
-        $this->id = 7;
-    }
-
-    public function getFs(): FsInterface
-    {
-        return $this->testFs;
-    }
-
-    public function getSubpath(bool $ensureTrailing = true, bool $parse = true): string
-    {
-        return $this->testSubpath;
-    }
-}
-
 class PreservationTestAsset extends Asset
 {
     public function __construct(private readonly Volume $testVolume, private readonly string $testFilename)
@@ -171,7 +154,7 @@ class CraftVolumeHarness
         $this->cloud = new InMemoryCloudinary();
         $this->guard = new SyncGuard();
         $this->fs = new InMemoryCloudinaryFs($this->cloud, $this->guard);
-        $this->volume = new PreservationTestVolume($this->fs, $subpath);
+        $this->volume = new StubVolume($this->fs, $subpath);
 
         $assets = test()->createMock(Assets::class);
         $assets->method('getFolderById')->willReturnCallback(
@@ -452,7 +435,7 @@ describe('AssetEventListener relocation tracking', function() {
     });
 
     it('does not track files of other filesystems', function() {
-        $asset = new PreservationTestAsset(new PreservationTestVolume(test()->createMock(FsInterface::class)), 'photo.jpeg');
+        $asset = new PreservationTestAsset(new StubVolume(test()->createMock(FsInterface::class)), 'photo.jpeg');
         $asset->id = 5;
         $asset->folderId = 1;
         $asset->folderPath = 'a/';

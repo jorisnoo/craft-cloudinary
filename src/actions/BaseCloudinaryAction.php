@@ -8,6 +8,7 @@ use craft\elements\Asset;
 use craft\elements\db\AssetQuery;
 use craft\helpers\App;
 use craft\helpers\Db;
+use craft\helpers\Queue;
 use craft\services\Assets;
 use craft\services\Volumes;
 use Noo\CraftCloudinary\Cloudinary;
@@ -16,6 +17,7 @@ use Noo\CraftCloudinary\helpers\AssetFolders;
 use Noo\CraftCloudinary\helpers\PublicIds;
 use Noo\CraftCloudinary\jobs\RemovePathFromCloudinaryPublicId;
 use Noo\CraftCloudinary\services\SyncGuard;
+use yii\queue\JobInterface;
 
 abstract class BaseCloudinaryAction
 {
@@ -199,12 +201,17 @@ abstract class BaseCloudinaryAction
 
     public function removePathFromPublicId(string $publicId, string $resourceType): void
     {
-        if ($publicId !== basename($publicId)) {
-            \craft\helpers\Queue::push(new RemovePathFromCloudinaryPublicId(
+        if (PublicIds::hasPath($publicId)) {
+            $this->pushJob(new RemovePathFromCloudinaryPublicId(
                 $this->volumeId,
                 $publicId,
                 $resourceType,
             ));
         }
+    }
+
+    protected function pushJob(JobInterface $job): void
+    {
+        Queue::push($job);
     }
 }
